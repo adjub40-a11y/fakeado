@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import type { RoomConn } from '../net/conn';
 import type { RoomState } from '../engine/types';
 import * as H from '../engine/host';
@@ -442,6 +443,39 @@ export function Scores({ room, host, conn }: { room: RoomState; host: HostApi; c
   );
 }
 
+const STORE_ANDROID = 'https://play.google.com/store/apps/details?id=es.fakeado.app';
+const STORE_IOS = 'https://apps.apple.com/app/id6837674938';
+
+/** Texto para compartir el resultado por WhatsApp u otra app */
+export function shareText(room: RoomState): string {
+  const rows = H.ranking(room);
+  const aw = H.awards(room);
+  const medals = ['🥇', '🥈', '🥉'];
+  const lines = ['🤥 ¡Partida de ¡Fakeado! terminada!', ''];
+  rows.slice(0, 3).forEach((r, i) => lines.push(`${medals[i]} ${r.avatar} ${r.name}: ${r.score.toLocaleString('es-ES')}`));
+  if (aw.bestLie) {
+    const who = aw.bestLie.authors.map((a) => room.players[a]?.name).filter(Boolean).join(' y ');
+    lines.push('', `🏆 Mentira estrella: «${aw.bestLie.text}» de ${who} (${aw.bestLie.n} ${aw.bestLie.n === 1 ? 'engañado' : 'engañados'})`);
+  }
+  const store = Capacitor.getPlatform() === 'ios' ? STORE_IOS : STORE_ANDROID;
+  lines.push('', '¿Te atreves a jugar con nosotros? 👉 ' + store);
+  return lines.join('\n');
+}
+
+async function shareResult(room: RoomState) {
+  const text = shareText(room);
+  sfx.tap();
+  try {
+    if (navigator.share) {
+      await navigator.share({ text });
+      return;
+    }
+  } catch (e) {
+    if ((e as Error)?.name === 'AbortError') return;
+  }
+  window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+}
+
 export function Final({ room, host, onExit }: { room: RoomState; host: HostApi; onExit: () => void }) {
   const rows = H.ranking(room);
   const aw = H.awards(room);
@@ -454,6 +488,16 @@ export function Final({ room, host, onExit }: { room: RoomState; host: HostApi; 
         <h2 className="title-big">{tie ? '¡Empate en cabeza!' : `¡Gana ${top?.name}!`}</h2>
       </div>
       <Ranking room={room} />
+      {aw.bestLie && (
+        <div className="reveal-item pop">
+          <div className="label">🏆 Mentira estrella de la partida</div>
+          <div className="text">«{aw.bestLie.text}»</div>
+          <div className="who">
+            De {aw.bestLie.authors.map((a) => nameOf(room, a)).join(' y ')} · se la tragaron {aw.bestLie.n}{' '}
+            {aw.bestLie.n === 1 ? 'jugador' : 'jugadores'}
+          </div>
+        </div>
+      )}
       {(aw.bestLiar || aw.hardestToFool) && (
         <div className="card paper stack" style={{ gap: 8 }}>
           {aw.bestLiar && (
@@ -474,6 +518,9 @@ export function Final({ room, host, onExit }: { room: RoomState; host: HostApi; 
           Jugar otra vez
         </button>
       )}
+      <button className="btn white" onClick={() => shareResult(room)}>
+        📲 Compartir resultado
+      </button>
       <button className="btn white" onClick={onExit}>
         Salir al inicio
       </button>
