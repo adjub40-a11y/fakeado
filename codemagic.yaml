@@ -130,6 +130,49 @@ workflows:
         auth: integration
         submit_to_testflight: true
 
+
+  ios-release-navidad:
+    name: iOS · App Store edición Navidad (web ya compilada en navidad-web/)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: Fakeado ASC
+    environment:
+      <<: *base_env
+      xcode: latest
+      cocoapods: default
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: es.fakeado.app
+      vars:
+        # Número que App Store Connect da a tu app (Información de la app > Apple ID)
+        APP_STORE_APPLE_ID: 6837674938
+    scripts:
+      - *install
+      - name: Usar la web de Navidad ya compilada
+        script: |
+          rm -rf dist
+          cp -r navidad-web dist
+      - name: Copiar al proyecto iOS
+        script: npx cap sync ios
+      - name: Instalar dependencias nativas
+        script: cd ios/App && pod install
+      - name: Aplicar firma
+        script: xcode-project use-profiles
+      - name: Número de compilación
+        script: |
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
+          NEW=$((LATEST + 1))
+          sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = $NEW;/g" ios/App/App.xcodeproj/project.pbxproj
+          echo "Compilación $NEW"
+      - name: Compilar el .ipa
+        script: xcode-project build-ipa --workspace ios/App/App.xcworkspace --scheme App
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
   web-deploy:
     name: Web (PC) y reglas de Firebase
     instance_type: mac_mini_m2
